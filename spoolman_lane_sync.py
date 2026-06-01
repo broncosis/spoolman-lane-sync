@@ -369,13 +369,16 @@ class SpoolmanLaneSync:
 def _spool_to_lane(spool: dict) -> dict:
     filament  = spool.get("filament") or {}
     vendor    = filament.get("vendor") or {}
+    extra     = filament.get("extra") or {}
     raw_color = filament.get("color_hex") or ""
+    # Some filaments store multiple colours comma-separated; take the first.
     color_hex = raw_color.split(",")[0].replace("#", "").upper()
     return {
         "material":         filament.get("material") or "",
         "color":            color_hex,
         "vendor":           vendor.get("name") or "",
-        "filament_id":      str(filament.get("id") or ""),
+        "filament_id":      extra.get("orca_filament_id") or str(filament.get("id") or ""),
+        "setting_id":       extra.get("orca_setting_id") or "",
         "name":             filament.get("name") or "",
         "remaining_weight": spool.get("remaining_weight"),
     }

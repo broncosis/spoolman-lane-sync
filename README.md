@@ -3,12 +3,12 @@
 Syncs Spoolman filament data into Moonraker's `lane_data` namespace so
 OrcaSlicer automatically sees which filament is loaded in each tool slot.
 
-Intended for toolchangers (KTC, StealthChanger), IDEX, and similar
-multi-extruder setups that don't have built-in `lane_data` support.
+Works with toolchangers (KTC, StealthChanger), IDEX, and any multi-extruder
+Klipper setup. Fully open-ended tool count — 1 tool through 12+ lanes, no
+configuration required.
 
-> **Note:** Happy Hare and AFC already have their own `lane_data`
-> integration — you don't need this service if you're using either of
-> those. This service will detect them and back off automatically.
+**Hands off automatically** if Happy Hare or AFC is already managing
+`lane_data` — safe to install on any printer.
 
 ---
 
@@ -17,41 +17,37 @@ multi-extruder setups that don't have built-in `lane_data` support.
 1. On startup, checks Moonraker's `lane_data.source` key
 2. If unclaimed (or claimed by `spoolman`), takes ownership and syncs
 3. Queries Moonraker for the actual extruder count (open-ended)
-4. Reads per-tool spool assignments from Klipper's `save_variables`
-5. Fetches each spool's details from Spoolman by ID
-6. Pushes all tool slots to `lane_data.tools` — empty entry for unloaded slots
-7. Listens to **Spoolman's WebSocket** — re-syncs on every spool change
-8. Listens to **Moonraker's WebSocket** — re-syncs when a spool is reassigned or Klippy restarts
-9. Reconnects both WebSockets automatically with exponential backoff
+4. Fetches active spools from Spoolman, maps `Location = T0/T1/…` to slots
+5. Pushes all tool slots to `lane_data.tools` — empty entry for unloaded slots
+6. Listens to **Spoolman's WebSocket** — re-syncs on every spool change
+7. Listens to **Moonraker's WebSocket** — re-syncs when Klippy restarts
+8. Reconnects both WebSockets automatically with exponential backoff
 
 ---
 
 ## Requirements
 
-| Dependency | How it's handled |
-|---|---|
-| `git` | Auto-installed via `apt` if missing |
-| `python3` (3.9+) | Auto-installed via `apt` if missing |
-| `python3-venv` | Auto-installed via `apt` if missing |
-| `aiohttp` | Auto-installed into a venv by the installer |
-| Moonraker | Must be reachable on your network |
-| Spoolman | Must be reachable on your network |
+- Python 3.10+
+- `aiohttp` (installed automatically by `install.sh`)
+- Moonraker and Spoolman accessible on your local network
 
 ---
 
 ## Install
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/broncosis/spoolman-lane-sync/main/install.sh)
+cd ~/printer_data/config        # or wherever you want it
+git clone https://github.com/Broncosis/spoolman-lane-sync
+cd spoolman-lane-sync
+./install.sh
 ```
 
-The script will:
-- Clone the repo into `~/spoolman-lane-sync`
-- Prompt you for your Moonraker and Spoolman URLs
-- Install `aiohttp`
-- Create and enable the systemd service
+Edit config:
+```bash
+nano .env
+```
 
-Then start it:
+Start:
 ```bash
 sudo systemctl start spoolman-lane-sync
 ```
@@ -61,38 +57,90 @@ Watch logs:
 journalctl -u spoolman-lane-sync -f
 ```
 
-To update to the latest version, just re-run the same command — it will pull changes and restart the service.
+---
+
+## Moonraker update manager
+
+Add this to your `moonraker.conf` to get over-the-air updates via Fluidd or
+Mainsail:
+
+```ini
+[update_manager spoolman-lane-sync]
+type: git_repo
+path: ~/printer_data/config/spoolman-lane-sync
+origin: https://github.com/Broncosis/spoolman-lane-sync.git
+primary_branch: main
+install_script: install.sh
+requirements: requirements.txt
+managed_services: spoolman-lane-sync
+```
+
+Adjust `path` if you cloned somewhere other than `~/printer_data/config`.
+
+After adding the entry, restart Moonraker:
+```bash
+sudo systemctl restart moonraker
+```
+
+The update manager will appear in Fluidd / Mainsail's update panel and will
+restart the service automatically after each update.
 
 ---
 
-## How spool assignments work
+## Tool assignment
 
-The service reads spool assignments directly from Klipper's `save_variables`.
-No extra steps needed — if your tool macros already track which spool is loaded,
-the sync is fully automatic.
+In Spoolman, set the **Location** field on each spool to its tool number:
 
-### save_variables (primary — recommended)
+| Spoolman Location | Result in OrcaSlicer |
+|-------------------|----------------------|
+| `T0`              | Tool 0 (first tool)  |
+| `T1`              | Tool 1               |
+| `T2`              | Tool 2               |
+| *(blank)*         | Slot left empty      |
+| `Dry Box`         | Ignored              |
 
-Your tool macros store the active Spoolman spool ID in a saved variable named
-`T0__spool_id`, `T1__spool_id`, etc. The service reads these automatically.
+Location is case-insensitive (`t0` and `T0` both work).
 
-If you use KTC, StealthChanger, or a similar toolchanger setup that already
-manages spool IDs in macros, **nothing extra is required**.
+Slots with no spool assigned get an empty entry — OrcaSlicer knows the slot
+exists but has nothing loaded.
 
-Example variables file entry:
-```
-[Variables]
-t0__spool_id = 32
-t1__spool_id = 15
-t2__spool_id = 22
-```
+---
 
-### Spoolman Location field (automatic fallback — you don't need to set this)
+## Filament profile matching (OrcaSlicer)
 
-If no `save_variables` assignments are found, the service will silently fall
-back to matching spools by their **Location** field in Spoolman (`T0`, `T1`,
-etc.). Most toolchanger users won't need this — it's there for setups that
-don't use the `save_variables` pattern.
+OrcaSlicer matches filaments from lane_data using two optional extra fields on
+the **filament** (not the spool) in Spoolman. Set these under *Extra Fields* in
+the Spoolman filament editor.
+
+| Spoolman extra field | Example value | Purpose |
+|----------------------|---------------|---------|
+| `orca_filament_id`   | `GFL99`       | OrcaSlicer system preset short code — used for built-in generic presets (PLA, PETG, ABS, etc.). See table below. |
+| `orca_setting_id`    | `eSun PLA+ - 80` | Exact name of your OrcaSlicer filament preset — used to match custom user-created profiles. |
+
+**Common `orca_filament_id` codes:**
+
+| Code    | OrcaSlicer preset  | Material |
+|---------|--------------------|----------|
+| `GFL99` | Generic PLA        | PLA      |
+| `GFG99` | Generic PETG       | PETG     |
+| `GFB99` | Generic ABS        | ABS      |
+| `GFB98` | Generic ASA        | ASA      |
+| `GFN99` | Generic PA (Nylon) | PA       |
+| `GFU99` | Generic TPU        | TPU      |
+| `GFL98` | Generic PLA-CF     | PLA      |
+| `GFL03` | eSUN PLA+          | PLA      |
+
+**Which field to set:**
+
+- For filaments well-covered by a generic preset — set `orca_filament_id` only.
+- For custom or brand-specific presets you've created in OrcaSlicer — set
+  `orca_setting_id` to the exact preset name as it appears in OrcaSlicer.
+- Setting both is fine and forward-compatible.
+
+> **Note:** `setting_id` matching in OrcaSlicer for Moonraker lane_data is a
+> pending feature request ([OrcaSlicer #13006](https://github.com/OrcaSlicer/OrcaSlicer/issues/13006)).
+> The script already writes `setting_id` to lane_data so it will work
+> automatically once OrcaSlicer support lands.
 
 ---
 
@@ -103,18 +151,18 @@ curl -s 'http://localhost:7125/server/database/item?namespace=lane_data&key=tool
   | python3 -m json.tool
 ```
 
-Expected output (5-tool toolchanger, all slots loaded):
+Expected output (5-tool toolchanger, T0 and T1 loaded):
 ```json
 {
   "result": {
     "namespace": "lane_data",
     "key": "tools",
     "value": {
-      "0": { "material": "PLA",  "color": "E22A15", "vendor": "Mater3d", "name": "Pla Red"   },
-      "1": { "material": "PLA",  "color": "2815D6", "vendor": "Mater3d", "name": "Pla Blue"  },
-      "2": { "material": "PLA",  "color": "B80FD2", "vendor": "Eryone",  "name": "Pla Purple"},
-      "3": { "material": "PLA",  "color": "000000", "vendor": "Mater3d", "name": "Pla Black" },
-      "4": { "material": "PLA+", "color": "FFFFFF", "vendor": "ELEGOO",  "name": "Pla White" }
+      "0": { "material": "PLA",  "color": "FF3D00", "vendor": "eSun",  "name": "eSun PLA+ - 80", "filament_id": "GFL99", "setting_id": "eSun PLA+ - 80" },
+      "1": { "material": "PETG", "color": "0047AB", "vendor": "Bambu", "name": "PETG HF",         "filament_id": "GFG99", "setting_id": ""               },
+      "2": { "material": "",     "color": "",        "vendor": "",      "name": "",                "filament_id": "",      "setting_id": ""               },
+      "3": { "material": "",     "color": "",        "vendor": "",      "name": "",                "filament_id": "",      "setting_id": ""               },
+      "4": { "material": "",     "color": "",        "vendor": "",      "name": "",                "filament_id": "",      "setting_id": ""               }
     }
   }
 }
@@ -139,10 +187,8 @@ Set `LOG_LEVEL=DEBUG` to see every sync and WebSocket event in the logs.
 
 ## Coexistence with Happy Hare / AFC
 
-Happy Hare and AFC have their own built-in `lane_data` support — this service
-is not needed alongside them and will stay out of the way.
-
-On startup it checks the `lane_data.source` key in Moonraker's database:
+This service checks the `lane_data.source` key in Moonraker's database before
+doing anything:
 
 - If the key is **absent** or set to `spoolman` → takes ownership and syncs
 - If the key is set to `happy_hare`, `afc`, or anything else → exits immediately
@@ -155,17 +201,6 @@ curl -s -X DELETE \
   'http://localhost:7125/server/database/item?namespace=lane_data&key=source'
 sudo systemctl restart spoolman-lane-sync
 ```
-
----
-
-## Credits
-
-This project stands on the shoulders of the teams that built the ecosystem it connects:
-
-- **[Spoolman](https://github.com/Donkie/Spoolman)** by Donkie — the spool management system that tracks filament inventory, usage, and metadata. Without Spoolman there's nothing to sync.
-- **[OrcaSlicer](https://github.com/SoftFever/OrcaSlicer)** by SoftFever — the slicer that defined the `lane_data` namespace convention and reads filament info per tool slot automatically.
-- **[Moonraker](https://github.com/Arksine/moonraker)** by Arksine — the API layer that makes all of this possible, including the database namespace and WebSocket notification system this service relies on.
-- **[Klipper](https://github.com/Klipper3d/klipper)** by the Klipper team — the firmware running everything underneath.
 
 ---
 
@@ -191,8 +226,7 @@ Spoolman or Moonraker wasn't reachable at sync time. The service retries
 automatically via the WebSocket reconnect loop. Check URLs in `.env`.
 
 **OrcaSlicer shows wrong/no filament**
-- Check that `save_variables` has `t0__spool_id`, `t1__spool_id`, etc.
-- Verify with: `curl -s 'http://localhost:7125/printer/objects/query?save_variables' | python3 -m json.tool`
+- Verify the `Location` field in Spoolman is exactly `T0`, `T1`, etc.
 - Check the `lane_data.tools` key with the curl command above
 - Set `LOG_LEVEL=DEBUG` and check `journalctl -u spoolman-lane-sync -f`
 
