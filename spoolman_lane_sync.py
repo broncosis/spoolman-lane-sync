@@ -366,6 +366,14 @@ class SpoolmanLaneSync:
 
 # ── Pure helpers ───────────────────────────────────────────────────────────────
 
+def _extra_str(extra: dict, key: str) -> str:
+    """Read a string extra field, stripping surrounding quotes Spoolman adds."""
+    val = extra.get(key) or ""
+    if isinstance(val, str) and len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+        val = val[1:-1]
+    return val
+
+
 def _spool_to_lane(spool: dict) -> dict:
     filament  = spool.get("filament") or {}
     vendor    = filament.get("vendor") or {}
@@ -377,8 +385,8 @@ def _spool_to_lane(spool: dict) -> dict:
         "material":         filament.get("material") or "",
         "color":            color_hex,
         "vendor":           vendor.get("name") or "",
-        "filament_id":      extra.get("orca_filament_id") or str(filament.get("id") or ""),
-        "setting_id":       extra.get("orca_setting_id") or "",
+        "filament_id":      _extra_str(extra, "orca_filament_id") or str(filament.get("id") or ""),
+        "setting_id":       _extra_str(extra, "orca_setting_id"),
         "name":             filament.get("name") or "",
         "remaining_weight": spool.get("remaining_weight"),
     }
