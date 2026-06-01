@@ -67,7 +67,7 @@ Mainsail:
 ```ini
 [update_manager spoolman-lane-sync]
 type: git_repo
-path: ~/printer_data/config/spoolman-lane-sync
+path: ~/spoolman-lane-sync
 origin: https://github.com/broncosis/spoolman-lane-sync.git
 primary_branch: main
 install_script: install.sh
