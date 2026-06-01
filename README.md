@@ -147,6 +147,21 @@ the Spoolman filament editor.
 > The script already writes `setting_id` to lane_data so it will work
 > automatically once OrcaSlicer support lands.
 
+**Important — material name must be exact uppercase:**
+
+OrcaSlicer's material matching is case-sensitive. The **Material** field on your
+Spoolman filament must use uppercase exactly as OrcaSlicer expects:
+
+| Correct | Wrong |
+|---------|-------|
+| `PLA`   | `Pla`, `pla` |
+| `PETG`  | `Petg`, `petg` |
+| `ABS`   | `Abs`, `abs` |
+| `ASA`   | `Asa` |
+| `TPU`   | `Tpu` |
+
+Mixed-case material names will cause OrcaSlicer to fall back to the wrong preset.
+
 ---
 
 ## Verify it's working
