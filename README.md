@@ -68,16 +68,21 @@ Mainsail:
 [update_manager spoolman-lane-sync]
 type: git_repo
 path: ~/printer_data/config/spoolman-lane-sync
-origin: https://github.com/Broncosis/spoolman-lane-sync.git
+origin: https://github.com/broncosis/spoolman-lane-sync.git
 primary_branch: main
 install_script: install.sh
-requirements: requirements.txt
 managed_services: spoolman-lane-sync
 ```
 
-Adjust `path` if you cloned somewhere other than `~/printer_data/config`.
+Adjust `path` to match where you cloned the repo.
 
-After adding the entry, restart Moonraker:
+You also need to allow Moonraker to manage the service. Add one line to
+`~/printer_data/moonraker.asvc`:
+```
+spoolman-lane-sync
+```
+
+Then restart Moonraker:
 ```bash
 sudo systemctl restart moonraker
 ```
