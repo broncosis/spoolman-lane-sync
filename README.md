@@ -255,3 +255,4 @@ automatically via the WebSocket reconnect loop. Check URLs in `.env`.
 journalctl -u spoolman-lane-sync -n 50
 ```
 Usually a Python version or aiohttp issue. Re-run `./install.sh`.
+***
