@@ -19,7 +19,7 @@ configuration required.
 3. Queries Moonraker for the actual extruder count (open-ended)
 4. Fetches active spools from Spoolman, maps `Location = T0/T1/…` to slots
 5. Pushes all tool slots to `lane_data.tools` — empty entry for unloaded slots
-6. Listens to **Spoolman's WebSocket** — re-syncs on every spool change
+6. Polls **Spoolman** every 30 s — re-syncs when filament data changes
 7. Listens to **Moonraker's WebSocket** — re-syncs when Klippy restarts
 8. Reconnects both WebSockets automatically with exponential backoff
 
@@ -167,7 +167,10 @@ Mixed-case material names will cause OrcaSlicer to fall back to the wrong preset
 ## Verify it's working
 
 ```bash
-curl -s 'http://localhost:7125/server/database/item?namespace=lane_data&key=tools' \
+# Each tool slot is its own key — check T0 and T1 for example:
+curl -s 'http://localhost:7125/server/database/item?namespace=lane_data&key=0' \
+  | python3 -m json.tool
+curl -s 'http://localhost:7125/server/database/item?namespace=lane_data&key=1' \
   | python3 -m json.tool
 ```
 
@@ -176,14 +179,17 @@ Expected output (5-tool toolchanger, T0 and T1 loaded):
 {
   "result": {
     "namespace": "lane_data",
-    "key": "tools",
-    "value": {
-      "0": { "material": "PLA",  "color": "FF3D00", "vendor": "eSun",  "name": "eSun PLA+ - 80", "filament_id": "GFL99", "setting_id": "eSun PLA+ - 80" },
-      "1": { "material": "PETG", "color": "0047AB", "vendor": "Bambu", "name": "PETG HF",         "filament_id": "GFG99", "setting_id": ""               },
-      "2": { "material": "",     "color": "",        "vendor": "",      "name": "",                "filament_id": "",      "setting_id": ""               },
-      "3": { "material": "",     "color": "",        "vendor": "",      "name": "",                "filament_id": "",      "setting_id": ""               },
-      "4": { "material": "",     "color": "",        "vendor": "",      "name": "",                "filament_id": "",      "setting_id": ""               }
-    }
+    "key": "0",
+    "value": { "material": "PLA",  "color": "FF3D00", "vendor": "eSun",  "name": "eSun PLA+ - 80", "filament_id": "GFL99", "setting_id": "eSun PLA+ - 80", "lane": "0" }
+  }
+}
+```
+```json
+{
+  "result": {
+    "namespace": "lane_data",
+    "key": "1",
+    "value": { "material": "PETG", "color": "0047AB", "vendor": "Bambu", "name": "PETG HF", "filament_id": "GFG99", "setting_id": "", "lane": "1" }
   }
 }
 ```
