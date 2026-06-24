@@ -385,7 +385,7 @@ def _spool_to_lane(spool: dict) -> dict:
         "material":         filament.get("material") or "",
         "color":            color_hex,
         "vendor":           vendor.get("name") or "",
-        "filament_id":      _extra_str(extra, "orca_filament_id") or str(filament.get("id") or ""),
+        "filament_id":      _extra_str(extra, "orca_filament_id"),
         "setting_id":       _extra_str(extra, "orca_setting_id"),
         "name":             filament.get("name") or "",
         "remaining_weight": spool.get("remaining_weight"),
